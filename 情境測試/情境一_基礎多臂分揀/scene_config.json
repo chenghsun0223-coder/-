@@ -1,0 +1,42 @@
+{
+  "scenario": {"number": 1, "name": "基礎多臂分揀", "purpose": "在同一工作站測試三支手臂從共用取物區分揀方塊。"},
+  "overview": {"eye_m": [0.78, -2.54, 2.59], "target_m": [0, 0.14, 0.76], "focal_length_mm": 24},
+  "assets": {
+    "FRANKA_PANDA": {
+      "usd": "Isaac/Robots/FrankaRobotics/FrankaPanda/franka.usd",
+      "initial_joint_angles_deg": [0, -45, 0, -135, 0, 90, 45]
+    }
+  },
+  "workbench": {"center_xy_m": [0, 0.2], "size_xy_m": [1.56, 1.12], "top_z_m": 0.52},
+  "robots": [
+    {"id": "ARM_01", "type": "FRANKA_PANDA", "position_m": [-0.53, -0.16, 0.52], "yaw_deg": 30, "status": "READY"},
+    {"id": "ARM_02", "type": "FRANKA_PANDA", "position_m": [0, 0.55, 0.52], "yaw_deg": -55, "status": "READY"},
+    {"id": "ARM_03", "type": "FRANKA_PANDA", "position_m": [0.53, -0.16, 0.52], "yaw_deg": 150, "status": "READY"}
+  ],
+  "sorting_camera": {
+    "id": "CAM_SORT_01",
+    "mast_base_m": [-0.65, 0.61, 0.52],
+    "position_m": [-0.28, 0.33, 1.51],
+    "target_m": [0, 0.16, 0.53]
+  },
+  "pick_zone": {"id": "SAFE_ZONE_01", "position_m": [0, 0.16, 0.53], "size_xy_m": [0.34, 0.25], "grid": [4, 3], "spacing_m": 0.075},
+  "bin_size_xy_m": [0.218, 0.165],
+  "bins": [
+    {"id": "BIN_RED", "color": "RED", "position_m": [-0.3, -0.035, 0.53]},
+    {"id": "BIN_GREEN", "color": "GREEN", "position_m": [0.3, -0.035, 0.53]},
+    {"id": "BIN_BLUE", "color": "BLUE", "position_m": [0, -0.19, 0.53]}
+  ],
+  "cube_size_m": 0.05,
+  "objects": [
+    {"id": "CUBE_01", "color": "RED", "zone_id": "SAFE_ZONE_01", "slot": 0},
+    {"id": "CUBE_02", "color": "RED", "zone_id": "SAFE_ZONE_01", "slot": 1},
+    {"id": "CUBE_03", "color": "RED", "zone_id": "SAFE_ZONE_01", "slot": 2},
+    {"id": "CUBE_04", "color": "RED", "zone_id": "SAFE_ZONE_01", "slot": 3},
+    {"id": "CUBE_05", "color": "GREEN", "zone_id": "SAFE_ZONE_01", "slot": 4},
+    {"id": "CUBE_06", "color": "GREEN", "zone_id": "SAFE_ZONE_01", "slot": 5},
+    {"id": "CUBE_07", "color": "GREEN", "zone_id": "SAFE_ZONE_01", "slot": 6},
+    {"id": "CUBE_08", "color": "BLUE", "zone_id": "SAFE_ZONE_01", "slot": 7},
+    {"id": "CUBE_09", "color": "BLUE", "zone_id": "SAFE_ZONE_01", "slot": 8},
+    {"id": "CUBE_10", "color": "BLUE", "zone_id": "SAFE_ZONE_01", "slot": 9}
+  ]
+}
