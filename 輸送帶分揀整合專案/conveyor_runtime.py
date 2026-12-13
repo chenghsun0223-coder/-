@@ -44,6 +44,8 @@ class ConveyorSession:
         self.auto_replan = settings["auto_replan_on_fault"]
         self.last_event_index = self.last_ui_update = self.frame = 0
         self.last_dispatch_error = None; self.camera_ready = False
+        self.last_status_write_error = None
+        self._session_pointer_published = False
         self.sorting_enabled = False; self.belt_state = "WAITING_FOR_INSTRUCTION"
         self.last_telemetry = 0.; self.last_sort_revision = None
         self.markers = [SceneObject(stage, str(p.GetPath())) for p in stage.GetPrimAtPath("/World/Conveyor/Markers").GetChildren()]
@@ -187,7 +189,8 @@ class ConveyorSession:
                     "observed_count": sum(c["detected_color_id"] is not None for c in state["cubes"].values()),
                     "actual_positions_m": deepcopy(self.actual_positions), "state": state,
                     "last_plan": deepcopy(self.last_plan), "last_result": deepcopy(self.last_result),
-                    "messages": deepcopy(self.messages[-30:]), "runtime_directory": str(self.runtime)}
+                    "messages": deepcopy(self.messages[-30:]), "runtime_directory": str(self.runtime),
+                    "status_write_error": self.last_status_write_error}
 
     def close(self):
         self.closed = True
@@ -379,7 +382,25 @@ class ConveyorSession:
         return value
 
     def flush(self):
+        """原子更新執行紀錄，檔案暫時被鎖住時保留記憶體狀態並於下一幀重試。"""
+        value = self.snapshot()
+        value["status_write_error"] = None
         temporary = self.runtime / "status.pending"
-        temporary.write_text(json.dumps(self.snapshot(), ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(self.runtime / "status.json")
-        (PROJECT_ROOT / "runtime/current_session.json").write_text(json.dumps({"session_directory": str(self.runtime)}, ensure_ascii=False), encoding="utf-8")
+        try:
+            temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(self.runtime / "status.json")
+            if not self._session_pointer_published:
+                pointer = PROJECT_ROOT / "runtime/current_session.json"
+                pending_pointer = PROJECT_ROOT / "runtime/current_session.pending"
+                pending_pointer.write_text(json.dumps({"session_directory": str(self.runtime)}, ensure_ascii=False), encoding="utf-8")
+                pending_pointer.replace(pointer)
+                self._session_pointer_published = True
+        except OSError as error:
+            # 紀錄檔的鎖定不代表機械臂故障；HTTP 查詢仍讀取最新的共用狀態。
+            message = str(error)
+            if message != self.last_status_write_error:
+                print("[Conveyor] STATUS_WRITE_WAITING: " + message, flush=True)
+            self.last_status_write_error = message
+            return False
+        self.last_status_write_error = None
+        return True
