@@ -1,9 +1,9 @@
 """通報或排程手臂故障、保留未完成批次，並在確認條件後轉派或處理手上方塊。"""
-from ..狀態與紀錄.工作進度與事件紀錄 import (
+from ..state_tracking.progress_and_event_log import (
     atomic, require, identifier, positive, vector, new_command, command_report, once_report, refresh_task,
 )
-from ..設備與物件.設備與區域設定 import require_arm_ready, location
-from .工位負載與支援 import reassign_unpicked
+from ..devices.equipment_and_regions import require_arm_ready, location
+from .workstation_load_and_support import reassign_unpicked
 
 
 @atomic
@@ -88,7 +88,7 @@ def confirm_arm_stopped(state, report_id, command_id, arm_id, holding, position_
         require(command["status"] != "COMPLETED", "ACTION_ALREADY_COMPLETED", "原動作已放置完成。")
         if holding:
             if "GRASP_CONFIRMED" not in command["receipts"]:
-                from .分揀與搬運 import confirm_grasp
+                from .sorting_and_transfer import confirm_grasp
                 confirm_grasp(state, state.new_id("REPORT"), command["id"], arm_id, cube["id"], position)
             cube.update(held=True, location_id=arm_id, position_m=position, slot=None)
             arm["held_cube_id"] = cube["id"]

@@ -2,39 +2,39 @@
 from inspect import signature, unwrap, getsourcefile, Parameter
 from pathlib import Path
 
-from .狀態與紀錄.工作進度與事件紀錄 import FactoryState, FactoryError, get_progress, get_events, query_entity
-from .設備與物件.設備與區域設定 import (
+from .state_tracking.progress_and_event_log import FactoryState, FactoryError, get_progress, get_events, query_entity
+from .devices.equipment_and_regions import (
     configure_catalog, load_configuration, add_arm, add_camera, add_bin, add_zone,
     add_station, add_agv, can_arm_reach,
 )
-from .設備與物件.顏色與方塊辨識 import (
+from .devices.color_and_cube_recognition import (
     add_color, update_color, replace_color, register_cube, register_batch,
     record_camera_observation, report_cube_position, report_cube_weight,
     classify_rgb_patch_against_palette,
 )
-from .手臂作業.分揀與搬運 import (
+from .arm_operations.sorting_and_transfer import (
     upsert_sort_rule, set_batch_recipe, move_cubes, sort_conveyor,
     request_next_pick, confirm_grasp, confirm_place,
 )
-from .手臂作業.故障通報與接手 import (
+from .arm_operations.arm_faults_and_takeover import (
     report_arm_fault, set_arm_status, schedule_arm_fault, takeover_work,
     confirm_arm_stopped, report_cube_recovered,
 )
-from .手臂作業.工位負載與支援 import get_workstation_loads, get_arm_work, find_support_arms, support_work
-from .AGV運輸.料箱裝載與叫車 import configure_shipping, evaluate_shipping, get_bin_load, report_bin_tare_weight
-from .AGV運輸.運單與車輛搬運 import (
+from .arm_operations.workstation_load_and_support import get_workstation_loads, get_arm_work, find_support_arms, support_work
+from .agv_transport.bin_loading_and_dispatch import configure_shipping, evaluate_shipping, get_bin_load, report_bin_tare_weight
+from .agv_transport.waybills_and_vehicle_transport import (
     assign_vehicle, request_pickup, request_loading, request_delivery, request_unloading,
     request_return, confirm_arrival, confirm_loading, confirm_unloading,
     get_waybill, get_available_vehicles, wait_waybill, request_vehicle_move, confirm_vehicle_position,
 )
-from .AGV運輸.車輛故障與貨物交接 import (
+from .agv_transport.vehicle_faults_and_cargo_handover import (
     report_agv_fault, reassign_vehicle, confirm_agv_stopped, request_cargo_handover,
     confirm_cargo_handover, request_recovery_unload, confirm_recovery_unload, restore_agv, confirm_handover_cancelled,
 )
-from .指令處理.指令解析與驗證 import (
+from .command_processing.command_parsing_and_validation import (
     parse_plan_json, validate_plan, execute_plan, build_system_prompt, plan_instruction, execute_instruction,
 )
-from .模擬器介接.Isaac動作與回報 import (
+from .simulator_bridge.isaac_actions_and_reports import (
     IsaacBridge, FrankaKinematicPickController, ConveyorKinematicController, replicator_render_step,
 )
 

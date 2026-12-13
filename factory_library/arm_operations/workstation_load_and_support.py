@@ -1,8 +1,8 @@
 """查詢工位及手臂負載，並以指定數量轉派尚未抓取的方塊以避免重複領取。"""
 from copy import deepcopy
 
-from ..狀態與紀錄.工作進度與事件紀錄 import atomic, require, positive, refresh_task, FactoryError
-from ..設備與物件.設備與區域設定 import require_arm_ready, require_reach
+from ..state_tracking.progress_and_event_log import atomic, require, positive, refresh_task, FactoryError
+from ..devices.equipment_and_regions import require_arm_ready, require_reach
 
 
 def get_workstation_loads(state, zone_id=None):

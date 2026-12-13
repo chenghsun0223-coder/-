@@ -2,7 +2,7 @@
 from copy import deepcopy
 import math
 
-from ..狀態與紀錄.工作進度與事件紀錄 import atomic, require, positive, once_report
+from ..state_tracking.progress_and_event_log import atomic, require, positive, once_report
 
 
 def cargo_weight(state, cube_ids):

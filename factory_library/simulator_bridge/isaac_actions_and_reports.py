@@ -2,7 +2,7 @@
 from copy import deepcopy
 from uuid import uuid4
 
-from ..狀態與紀錄.工作進度與事件紀錄 import atomic, require, positive, FactoryError
+from ..state_tracking.progress_and_event_log import atomic, require, positive, FactoryError
 
 
 def _report_id():
@@ -54,7 +54,7 @@ class IsaacBridge:
         import numpy as np
         from isaacsim.core.experimental.objects import Cube
         from isaacsim.core.experimental.materials import PreviewSurfaceMaterial
-        from ..設備與物件.設備與區域設定 import _catalog_item
+        from ..devices.equipment_and_regions import _catalog_item
         with self.state._lock:
             box = deepcopy(self.state.get("bins", bin_id))
             slot = deepcopy(_catalog_item(self.state, "bin_slots", bin_id))
@@ -74,7 +74,7 @@ class IsaacBridge:
         import numpy as np
         import isaacsim.core.utils.numpy.rotations as rotations
         from isaacsim.sensors.camera import Camera
-        from ..設備與物件.設備與區域設定 import _catalog_item
+        from ..devices.equipment_and_regions import _catalog_item
         with self.state._lock:
             setting = deepcopy(self.state.get("cameras", camera_id))
             asset = deepcopy(_catalog_item(self.state, "assets", setting["asset_id"]))
@@ -104,7 +104,7 @@ class IsaacBridge:
         import isaacsim.core.utils.numpy.rotations as rotations
         from isaacsim.core.experimental.prims import XformPrim
         from isaacsim.robot.manipulators.examples.franka.franka_experimental import FrankaExperimental
-        from ..設備與物件.設備與區域設定 import _catalog_item
+        from ..devices.equipment_and_regions import _catalog_item
         with self.state._lock:
             setting = deepcopy(self.state.get("arms", arm_id))
             asset = deepcopy(_catalog_item(self.state, "assets", setting["asset_id"]))
@@ -149,8 +149,8 @@ class IsaacBridge:
     def observe_cube(self, camera_id, cube_id, attempts=2):
         """沿用 1.4.0 的渲染重試與投影裁切；空影像、越界或模糊都回報等待。"""
         import numpy as np
-        from ..設備與物件.顏色與方塊辨識 import record_camera_observation
-        from ..設備與物件.設備與區域設定 import require_camera
+        from ..devices.color_and_cube_recognition import record_camera_observation
+        from ..devices.equipment_and_regions import require_camera
         positive(attempts, "attempts", integer=True)
         with self.state._lock:
             cube = deepcopy(self.state.get("cubes", cube_id))
@@ -192,7 +192,7 @@ class IsaacBridge:
 
     def receive_report(self, report):
         """僅接收白名單的可信任模擬器回報；LLM 的操作白名單不包含這些完成回報。"""
-        from ..功能入口 import REPORT_HANDLERS
+        from ..function_entry import REPORT_HANDLERS
         from inspect import signature
         require(isinstance(report, dict) and report.get("type") in REPORT_HANDLERS,
                 "UNAPPROVED_REPORT", "不支援此完成回報。")
@@ -318,13 +318,13 @@ class FrankaKinematicPickController:
         self.active = True
 
     def _report_place(self):
-        from ..手臂作業.分揀與搬運 import confirm_place
+        from ..arm_operations.sorting_and_transfer import confirm_place
         p = self.command["payload"]
         return confirm_place(self.bridge.state, self.command["id"] + "_PLACE", self.command["id"],
                              self.arm_id, p["cube_id"], p["destination_id"], self._position().tolist())
 
     def stop(self, stop_command):
-        from ..手臂作業.故障通報與接手 import confirm_arm_stopped
+        from ..arm_operations.arm_faults_and_takeover import confirm_arm_stopped
         require(self.command and self.command["id"] == stop_command["payload"]["interrupted_command_id"],
                 "STOP_TARGET_NOT_BOUND", "控制器沒有該筆中斷動作，須由場景回報實際停止及持物情形。")
         self.active = False
@@ -354,7 +354,7 @@ class FrankaKinematicPickController:
         elif self.phase == 2:
             self.robot.close_gripper()
             if final_tick:
-                from ..手臂作業.分揀與搬運 import confirm_grasp
+                from ..arm_operations.sorting_and_transfer import confirm_grasp
                 confirm_grasp(self.bridge.state, self.command["id"] + "_GRASP", self.command["id"],
                               self.arm_id, p["cube_id"], position.tolist())
                 self.holding = True
@@ -403,8 +403,8 @@ class ConveyorKinematicController:
 
     def step(self, dt):
         import numpy as np
-        from ..設備與物件.顏色與方塊辨識 import report_cube_position
-        from ..手臂作業.分揀與搬運 import sort_conveyor, request_next_pick
+        from ..devices.color_and_cube_recognition import report_cube_position
+        from ..arm_operations.sorting_and_transfer import sort_conveyor, request_next_pick
         positive(dt, "dt")
         snapshot = self.bridge.state.snapshot()
         slots = {slot["id"]: slot for slot in self.catalog["arm_slots"]}

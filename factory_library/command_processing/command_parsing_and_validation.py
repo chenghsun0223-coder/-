@@ -7,7 +7,7 @@ import os
 import re
 from urllib.request import Request, urlopen
 
-from ..狀態與紀錄.工作進度與事件紀錄 import (
+from ..state_tracking.progress_and_event_log import (
     FactoryState, FactoryError, atomic, require, identifier, positive, fingerprint,
 )
 
@@ -48,7 +48,7 @@ def parse_plan_json(raw_response):
 
 
 def _shape(plan):
-    from ..功能入口 import OPERATIONS
+    from ..function_entry import OPERATIONS
     require(isinstance(plan, dict), "INVALID_PLAN", "計畫必須是物件。")
     required = {"schema_version", "plan_id", "intent_summary", "operations"}
     require(required <= plan.keys() and not (plan.keys() - required - {"expected_revision"}),
@@ -93,8 +93,8 @@ def _shape(plan):
 
 @atomic
 def _commit_plan(state, raw_plan):
-    from ..功能入口 import OPERATIONS
-    from ..手臂作業.分揀與搬運 import validate_routing
+    from ..function_entry import OPERATIONS
+    from ..arm_operations.sorting_and_transfer import validate_routing
     plan = parse_plan_json(raw_plan)
     generated = _shape(plan)
     sig = fingerprint(plan)
@@ -143,7 +143,7 @@ def validate_plan(state, plan):
 
 
 def build_system_prompt(state):
-    from ..功能入口 import get_operation_catalog
+    from ..function_entry import get_operation_catalog
     current = state.snapshot()
     for key in ("plans", "reports", "events", "sequence"):
         current.pop(key, None)

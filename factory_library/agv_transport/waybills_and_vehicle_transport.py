@@ -1,10 +1,10 @@
 """管理運單、車輛指派及取貨到返航的要求與實際完成回報，避免提前轉移貨物。"""
 from copy import deepcopy
 
-from ..狀態與紀錄.工作進度與事件紀錄 import (
+from ..state_tracking.progress_and_event_log import (
     atomic, require, vector, new_command, command_report, FactoryError,
 )
-from .料箱裝載與叫車 import cargo_weight
+from .bin_loading_and_dispatch import cargo_weight
 
 
 def phase(order):

@@ -3,7 +3,7 @@ from copy import deepcopy
 from inspect import signature
 import math
 
-from ..狀態與紀錄.工作進度與事件紀錄 import (
+from ..state_tracking.progress_and_event_log import (
     atomic, require, identifier, positive, vector, english_label, FactoryError,
 )
 
@@ -331,8 +331,8 @@ def load_configuration(state, catalog, configuration):
         if fault_code is not None:
             identifier(fault_code, f"configuration.agvs[{index}].fault_code")
         state.data["agvs"][item["id"]].update(status=status, fault_code=fault_code)
-    from .顏色與方塊辨識 import add_color
-    from ..手臂作業.分揀與搬運 import upsert_sort_rule, set_batch_recipe
+    from .color_and_cube_recognition import add_color
+    from ..arm_operations.sorting_and_transfer import upsert_sort_rule, set_batch_recipe
     _load_configured_items(state, configuration, "colors", add_color)
     _load_configured_items(state, configuration, "sorting_rules", upsert_sort_rule)
     if configuration.get("batch_recipe"):

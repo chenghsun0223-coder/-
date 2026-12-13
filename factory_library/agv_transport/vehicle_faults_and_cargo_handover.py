@@ -1,8 +1,8 @@
 """處理 AGV 故障改派、停車確認、實際貨物交接及異地卸貨，並保留等待原因與原運單。"""
-from ..狀態與紀錄.工作進度與事件紀錄 import (
+from ..state_tracking.progress_and_event_log import (
     atomic, require, identifier, vector, new_command, command_report,
 )
-from .運單與車輛搬運 import (
+from .waybills_and_vehicle_transport import (
     assign_vehicle, validate_vehicle, phase, set_phase, _manifest, place_cargo_at_station,
 )
 
@@ -91,7 +91,7 @@ def confirm_agv_stopped(state, report_id, command_id, agv_id, station_id, cargo_
         if cargo_loaded and not owns:
             require(original["kind"] == "LOAD_CARGO" and order["agv_id"] == agv_id,
                     "CARGO_CUSTODY_CONFLICT", "無對應裝載要求卻回報持有貨物。")
-            from .運單與車輛搬運 import confirm_loading
+            from .waybills_and_vehicle_transport import confirm_loading
             confirm_loading(state, state.new_id("REPORT"), original["id"], agv_id,
                             order["bin_id"], order["cube_ids"])
         vehicle.update(location_id=station_id, station_confirmed=station_id is not None, active_command_id=None)

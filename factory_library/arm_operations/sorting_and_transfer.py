@@ -2,13 +2,13 @@
 from copy import deepcopy
 import math
 
-from ..狀態與紀錄.工作進度與事件紀錄 import (
+from ..state_tracking.progress_and_event_log import (
     atomic, require, identifier, positive, english_label, vector, new_command, command_report, refresh_task,
 )
-from ..設備與物件.設備與區域設定 import (
+from ..devices.equipment_and_regions import (
     location, require_arm_ready, require_reach, require_camera, destination_slot,
 )
-from ..設備與物件.顏色與方塊辨識 import register_batch
+from ..devices.color_and_cube_recognition import register_batch
 
 
 def validate_routing(state):
@@ -36,7 +36,7 @@ def upsert_sort_rule(state, arm_id, camera_id, color_id, output_bin_id):
         if affected:
             require(old["output_bin_id"] == output_bin_id and old["camera_id"] == camera_id,
                     "RECOVERY_DESTINATION_CHANGED", "原批次接手必須保留原料箱及相機。")
-            from .工位負載與支援 import reassign_unpicked
+            from .workstation_load_and_support import reassign_unpicked
             for task in affected:
                 eligible = [cid for cid in task["cube_ids"] if state.get("cubes", cid)["status"] == "ASSIGNED"
                             and state.get("cubes", cid)["owner_arm_id"] == old["arm_id"]]
@@ -254,7 +254,7 @@ def confirm_place(state, report_id, command_id, arm_id, cube_id, destination_id,
             state.data["active_arm_command_id"] = None
         shipping = None
         if destination_id in state.data["bins"]:
-            from ..AGV運輸.料箱裝載與叫車 import record_bin_placement
+            from ..agv_transport.bin_loading_and_dispatch import record_bin_placement
             shipping = record_bin_placement(state, command_id, cube_id, destination_id)
         task = refresh_task(state, cube["task_id"])
         state.emit("CUBE_PLACED", [cube_id, arm_id, destination_id, cube["task_id"], cube["batch_id"]], position_m=position)
@@ -262,7 +262,7 @@ def confirm_place(state, report_id, command_id, arm_id, cube_id, destination_id,
         if scheduled:
             scheduled["remaining_placements"] -= 1
             if scheduled["remaining_placements"] == 0:
-                from .故障通報與接手 import report_arm_fault
+                from .arm_faults_and_takeover import report_arm_fault
                 code = scheduled["fault_code"]
                 arm["fault_after_placement"] = None
                 report_arm_fault(state, arm_id, code)

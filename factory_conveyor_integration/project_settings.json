@@ -1,0 +1,25 @@
+{
+  "isaac_root": "C:/isaac-sim",
+  "assets_root": "C:/isaacsim_assets/Assets/Isaac/5.1",
+  "ollama_url": "http://127.0.0.1:11434",
+  "model": "qwen3:4b",
+  "model_options": {
+    "temperature": 0,
+    "num_ctx": 8192,
+    "num_predict": 2048,
+    "num_gpu": 99
+  },
+  "model_thinking": true,
+  "model_timeout_seconds": 180,
+  "control_port": 9877,
+  "camera_resolution": [
+    1280,
+    720
+  ],
+  "joint_speed_rad_s": 1.25,
+  "conveyor_speed_m_s": 0.24,
+  "telemetry_interval_seconds": 0.2,
+  "auto_replan_on_fault": false,
+  "window_width": 1440,
+  "window_height": 900
+}

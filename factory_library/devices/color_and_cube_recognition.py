@@ -5,10 +5,10 @@ from statistics import median
 import json
 import math
 
-from ..狀態與紀錄.工作進度與事件紀錄 import (
+from ..state_tracking.progress_and_event_log import (
     atomic, require, identifier, positive, vector, english_label, once_report,
 )
-from .設備與區域設定 import _new, location, require_camera
+from .equipment_and_regions import _new, location, require_camera
 
 
 def _swatch(state, rgb_srgb, edited_id=None):
@@ -221,7 +221,7 @@ def report_cube_weight(state, report_id, cube_id, weight_kg):
         cube = state.get("cubes", cube_id)
         cube["weight_kg"] = weight_kg
         state.emit("CUBE_WEIGHT_RECORDED", [cube_id, cube["container_id"]], weight_kg=weight_kg)
-        from ..AGV運輸.料箱裝載與叫車 import evaluate_shipping
+        from ..agv_transport.bin_loading_and_dispatch import evaluate_shipping
         shipping = evaluate_shipping(state, cube["container_id"]) if cube["container_id"] else None
         return {**payload, "shipping": shipping}
 
