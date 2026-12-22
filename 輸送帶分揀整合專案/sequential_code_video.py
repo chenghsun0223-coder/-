@@ -3,11 +3,10 @@ from bisect import bisect_left
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import argparse
-import ast
-import hashlib
 import json
 import os
 import subprocess
+from sequential_workflow import WorkflowStepHistory
 
 
 def _read_records(path):
@@ -26,72 +25,28 @@ def build_sequential_steps(session_directory, source_root, frame_count, fps=40,
     sequences = [row["trace_sequence"] for row in samples]
     if sequences != sorted(sequences):
         raise ValueError("Frame samples are not in execution order.")
-    sources, seen, steps = {}, set(), []
-    phases = {0: "接近並下降到方塊", 2: "閉合夾爪", 3: "抬起方塊",
-              4: "移到目的料箱", 5: "下降到放置位置", 6: "鬆開夾爪",
-              7: "收回手臂並返回待命"}
+    history = WorkflowStepHistory(max_steps=None)
+    registered, steps = set(), []
     for hit in trace:
         relative = Path(hit["file"])
         path = (root / relative).resolve()
         if not path.is_relative_to(root):
             raise ValueError("A source path is outside the project.")
-        if path not in sources:
-            raw = path.read_bytes()
-            text = raw.decode("utf-8-sig")
-            sources[path] = (hashlib.sha256(raw).hexdigest(), text.splitlines(), ast.parse(text))
-        digest, lines, tree = sources[path]
-        if digest != hit["source_sha256"]:
-            raise ValueError("The recorded source has changed: " + str(relative))
-        line = lines[hit["line"] - 1].strip()
-        function, context = hit["function"], hit["context"]
-        key = label = None
-        if function == "ConveyorSession._observe" and "image = self.camera.get_rgba()" in line:
-            key, label = ("camera_ready",), "讀取實際三維相機畫面"
-        elif function == "ConveyorSession.submit" and "self.queue.put(" in line:
-            key, label = ("instruction",), "接收中文指令，排入工作佇列"
-        elif function == "ConveyorPlanner.__call__" and "with build_opener(" in line:
-            key, label = ("llm",), "送交 Ollama，等待結構化計畫"
-        elif function == "execute_plan" and "return _commit_plan(" in line:
-            key, label = ("plan",), "呼叫計畫驗證與執行"
-        elif function == "ConveyorSession._advance_belt" and "shape.set_position(" in line:
-            key, label = ("belt",), "啟動輸送帶，依回報更新位置"
-        elif function == "ConveyorSession._observe" and "record_camera_observation(" in line:
-            key, label = ("classification",), "以相機影像判色，建立分揀工作"
-        elif function == "ArmMotion.step":
-            cube, phase = context.get("cube_id"), context.get("phase")
-            if cube and phase in phases and "robot.apply(" in line:
-                if phase != 3:
-                    key, label = ("phase", cube, phase), phases[phase]
-            if cube and phase == 3 and "cube.set_position(robot.tip()" in line:
-                key, label = ("phase", cube, phase), phases[phase]
-            if cube and "f.confirm_grasp(" in line:
-                key, label = ("grasp", cube), "回報夾取結果，確認方塊已在手上"
-            if cube and "f.confirm_place(" in line:
-                key, label = ("place", cube), "回報實際放置，更新入箱數量"
-        elif function == "ConveyorSession.step" and "self.status = \"Batch completed:" in line:
-            key, label = ("complete",), "整批入箱完成，手臂已歸位"
-        if key is None or key in seen:
+        if path not in registered:
+            history.register_source(hit["file"], path.read_bytes())
+            registered.add(path)
+        step = history.add(hit)
+        if step is None:
             continue
         sample_index = bisect_left(sequences, hit["sequence"])
         if sample_index == len(samples):
             raise ValueError("A selected event has no corresponding captured video frame.")
-        statements = [node for node in ast.walk(tree) if isinstance(node, ast.stmt)
-                      and node.lineno <= hit["line"] <= node.end_lineno]
-        node = min(statements, key=lambda item: item.end_lineno - item.lineno)
-        end = node.body[0].lineno - 1 if isinstance(node, (ast.With, ast.AsyncWith)) else node.end_lineno
-        excerpt = "\n".join(lines[node.lineno - 1:end])
-        indent = min(len(row) - len(row.lstrip()) for row in excerpt.splitlines() if row.strip())
-        excerpt = "\n".join(row[indent:] for row in excerpt.splitlines())
         captured_frame = int(samples[sample_index]["frame"])
         shown_frame = max(captured_frame, steps[-1]["frame"] + round(fps * minimum_hold_s)
                           if steps else 0)
         if shown_frame >= frame_count:
             raise ValueError("The sequential guide would extend beyond the original recording.")
-        steps.append({"ordinal": len(steps) + 1, "frame": shown_frame,
-                      "captured_frame": captured_frame, "key": list(key), "label": label,
-                      "file": hit["file"], "line": hit["line"], "code": excerpt,
-                      "context": context, "sequence": hit["sequence"]})
-        seen.add(key)
+        steps.append({**step, "frame": shown_frame, "captured_frame": captured_frame})
     if not steps or steps[-1]["key"] != ["complete"]:
         raise ValueError("A confirmed completed batch is required for the complete guide.")
     if max(step["frame"] - step["captured_frame"] for step in steps) > fps:

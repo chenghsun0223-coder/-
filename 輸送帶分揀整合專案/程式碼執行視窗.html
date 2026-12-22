@@ -4,80 +4,112 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Factory Python Execution</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#10151e;color:#dbe4ee;font:16px "Segoe UI","Microsoft JhengHei",sans-serif}
-header{padding:18px 22px 12px;border-bottom:1px solid #324253;background:#192230}
-h1{font-size:22px;margin:0 0 10px;color:#6fd8be}#file{font-size:16px;overflow-wrap:anywhere;color:#a9c9f4}
-#location{margin-top:7px;font:17px Consolas,monospace;color:#ffd87d}#context{font:14px Consolas,monospace;color:#9db0c4;margin-top:8px}
-#source{padding:14px 0;overflow:auto;height:calc(100vh - 302px);min-height:380px;scrollbar-color:#405065 #10151e}
-.row{display:flex;min-width:max-content;font:18px/27px Consolas,"Microsoft JhengHei",monospace;white-space:pre}
-.number{width:72px;flex-shrink:0;text-align:right;padding-right:20px;color:#6d8197;user-select:none}
-.code{padding-right:18px}.current{background:#59441e;color:#fff0b2;border-left:4px solid #ffc74a}
-.current .number{color:#ffc74a;width:68px}footer{border-top:1px solid #324253;padding:12px 22px;color:#8ca2b9;font-size:13px}
-#history{font:13px/20px Consolas,monospace;white-space:pre;overflow:hidden;height:82px;margin-top:8px;color:#98adc4}
-.empty{padding:35px;color:#9db0c4}.error{color:#ffb19c}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{display:flex;flex-direction:column;background:#10151e;color:#dbe4ee;font:16px "Segoe UI","Microsoft JhengHei",sans-serif}
+header{padding:18px 22px 14px;border-bottom:1px solid #324253;background:#192230}
+h1{font-size:24px;margin:0 0 9px;color:#6fd8be}.description{font-size:14px;color:#adc3d8;line-height:1.6}
+#location{margin-top:10px;font-size:19px;color:#ffd87d}#context{font:15px Consolas,monospace;color:#9db0c4;margin-top:7px}
+#simulation{padding:9px 22px;color:#b8cbde;border-bottom:1px solid #324253;font-size:14px;line-height:1.5;overflow-wrap:anywhere}
+#source{position:relative;flex:1;min-height:200px;overflow:auto;padding:0 0 150px;scrollbar-color:#405065 #10151e}
+.step{display:flex;gap:18px;padding:14px 20px 15px 16px;border-bottom:1px solid #253244}
+.number{flex:0 0 46px;font:17px/26px Consolas,monospace;color:#758ba2}
+.content{min-width:0;flex:1}.label{font-size:19px;color:#94b3b5;font-weight:normal;line-height:1.5}
+.code{margin:5px 0 7px;font:17px/25px Consolas,"Microsoft JhengHei",monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#c2ceda}
+.origin{font:13px/20px Consolas,"Microsoft JhengHei",monospace;color:#899caf;overflow-wrap:anywhere}
+.current{background:#493b20;border-left:4px solid #ffc74a;padding-left:12px}.current .number{color:#ffc74a}.current .label{color:#ffe3a1}.current .code{color:#fff1c2}
+footer{border-top:1px solid #324253;padding:11px 22px;color:#9cabbc;font-size:13px;line-height:1.65}
+#follow{float:right;background:#263549;border:1px solid #60748a;border-radius:5px;color:#dbe4ee;padding:5px 10px;cursor:pointer}
+.empty{padding:30px 22px;color:#9db0c4}.error{color:#ffb19c!important}.paused{color:#ffd87d!important}
 </style>
 <header>
-  <h1>Python 程式碼執行視窗</h1>
-  <div id="file">等待實際的 Python 執行行事件</div>
-  <div id="location">即時追蹤｜唯讀</div>
-  <div id="context"></div>
+  <h1>Python 程式流程｜由上往下</h1>
+  <div class="description">依實際執行事件排列原始碼節錄，合併控制迴圈的重複行。</div>
+  <div id="location">等待實際流程步驟</div>
+  <div id="context">即時追蹤｜唯讀</div>
 </header>
-<main id="source"><div class="empty">送出中文工廠指令後，這裡會顯示實際原始碼與行號。</div></main>
+<div id="simulation">正在連線至目前的模擬情境。</div>
+<main id="source" tabindex="0"><div class="empty">送出中文指令後，已到達的步驟會逐項向下新增。</div></main>
 <footer>
-  <div id="state">顯示最近到達的關鍵程式行，程式持續正常執行。</div>
-  <div id="history"></div>
+  <button id="follow" hidden>跟隨最新步驟</button>
+  <div id="state">清單由即時 Python 事件產生，設備仍依原控制器執行。</div>
+  <div>編號代表流程閱讀順序；各步驟附上實際原始檔名與行號。</div>
 </footer>
 <script>
-const file=document.getElementById('file'),locationBox=document.getElementById('location');
-const context=document.getElementById('context'),source=document.getElementById('source');
-const state=document.getElementById('state'),historyBox=document.getElementById('history');
-let sourceKey='',currentLine=-1;
+const locationBox=document.getElementById('location'),context=document.getElementById('context');
+const source=document.getElementById('source'),state=document.getElementById('state');
+const simulation=document.getElementById('simulation'),follow=document.getElementById('follow');
+let sessionId='',received=0,shown=0,pending=[],connected=false,following=true,timer=null;
+let lastData=null;
+function resetSession(id){
+  if(timer!==null)clearTimeout(timer);
+  timer=null;sessionId=id;received=shown=0;pending=[];following=true;follow.hidden=true;
+  source.replaceChildren();source.scrollTop=0;
+  locationBox.textContent='等待這一批的實際流程步驟';context.textContent='即時追蹤｜唯讀';
+}
+function scrollToStep(row){
+  if(!following)return;
+  const target=Math.max(0,row.offsetTop+row.offsetHeight+110-source.clientHeight);
+  if(target>source.scrollTop)source.scrollTo({top:target,behavior:'smooth'});
+}
+function updateState(){
+  if(!connected)return;
+  const problem=lastData?.trace_error||lastData?.writer_error;
+  state.className=problem?'error':'';
+  if(problem){state.textContent='追蹤紀錄：'+problem;return;}
+  let text=pending.length?'已收到第 '+received+' 步，依序展示中（尚有 '+pending.length+' 步）。':'已顯示所有收到的關鍵步驟，等待新的實際事件。';
+  if(lastData?.history_truncated)text+=' 較早的步驟已封存；此處顯示保留的歷程。';
+  if(lastData&&!lastData.enabled)text+=' Python 追蹤目前已停止。';
+  state.textContent=text;
+}
+function showStep(step){
+  source.querySelector('.empty')?.remove();
+  source.querySelector('.current')?.classList.remove('current');
+  const row=document.createElement('article');row.className='step current';row.dataset.ordinal=step.ordinal;
+  const number=document.createElement('span');number.className='number';number.textContent=String(step.ordinal).padStart(3,'0');
+  const content=document.createElement('div');content.className='content';
+  const label=document.createElement('div');label.className='label';label.textContent='# '+step.label;
+  const code=document.createElement('pre');code.className='code';code.textContent=step.code;
+  const origin=document.createElement('div');origin.className='origin';
+  origin.textContent=step.file+':'+step.line+'  |  event #'+step.sequence+'  |  '+step.elapsed_s.toFixed(2)+'s';
+  content.append(label,code,origin);row.append(number,content);source.append(row);
+  shown=step.ordinal;locationBox.textContent='已到達流程第 '+String(shown).padStart(3,'0')+' 步';
+  context.textContent=['arm_id','cube_id'].filter(key=>step.context[key]!==undefined).map(key=>step.context[key]).join('   ')||'共用指令與分揀流程';
+  scrollToStep(row);updateState();
+}
+function drain(){
+  if(timer!==null||!connected||!pending.length)return;
+  showStep(pending.shift());
+  timer=setTimeout(()=>{timer=null;drain();updateState();},450);
+}
+function mergeProgress(data){
+  if(!data.session_id||!Array.isArray(data.steps))throw new Error('流程資料格式不正確');
+  if(data.session_id!==sessionId||data.reset)resetSession(data.session_id);
+  connected=true;lastData=data;
+  for(const step of data.steps){
+    if(step.ordinal<=received)continue;
+    pending.push(step);received=step.ordinal;
+  }
+  const sim=data.simulation||{};
+  const title=!sim.ready?'情境載入中':sim.paused?'已暫停派新工作':sim.planning?'LLM 規劃中':sim.belt_state==='COMPLETED'?'整批已完成':'即時模擬';
+  simulation.className=sim.paused?'paused':'';
+  simulation.textContent=title+'｜'+(sim.status||'等待目前情境狀態');
+  drain();updateState();
+}
 async function refresh(){
   try{
-    const response=await fetch('/execution-trace',{cache:'no-store'});
+    const query=new URLSearchParams({after:String(received),session_id:sessionId});
+    const response=await fetch('/workflow-progress?'+query,{cache:'no-store'});
     const data=await response.json();
     if(!response.ok)throw new Error(data.error||'追蹤尚未啟用');
-    state.className='';
-    if(data.trace_error||data.writer_error)state.textContent='追蹤紀錄：'+(data.trace_error||data.writer_error);
-    const hit=data.latest;
-    if(hit){
-      file.textContent=hit.file;
-      locationBox.textContent=hit.function+'  |  第 '+hit.line+' 行';
-      context.textContent=Object.entries(hit.context).map(([k,v])=>k+'='+v).join('   ')+'   ['+hit.thread+']';
-      const key=hit.file+':'+hit.source_start+':'+hit.source_sha256;
-      if(key!==sourceKey){
-        const fragment=document.createDocumentFragment();
-        hit.source_lines.forEach((text,i)=>{
-          const row=document.createElement('div');row.className='row';row.dataset.line=hit.source_start+i;
-          const number=document.createElement('span');number.className='number';number.textContent=hit.source_start+i;
-          const code=document.createElement('span');code.className='code';code.textContent=text||' ';
-          row.append(number,code);fragment.append(row);
-        });
-        source.replaceChildren(fragment);sourceKey=key;currentLine=-1;
-      }
-      if(currentLine!==hit.line){
-        source.querySelector('.current')?.classList.remove('current');
-        const row=source.querySelector('[data-line="'+hit.line+'"]');
-        if(row){
-          row.classList.add('current');
-          const top=row.offsetTop-source.offsetTop;
-          if(top<source.scrollTop+70||top>source.scrollTop+source.clientHeight-80)
-            source.scrollTop=Math.max(0,top-source.clientHeight*.43);
-        }
-        currentLine=hit.line;
-      }
-      if(!data.trace_error&&!data.writer_error)state.textContent='實際 line 事件 #'+hit.sequence+'  |  最近到達 '+hit.age_ms+' ms 前  |  逐行位置依執行速度更新';
-      historyBox.textContent=data.recent.slice(-4).map(x=>x.elapsed_s.toFixed(2)+'s  '+x.file.split('/').pop()+':'+x.line+'  '+x.function).join('\n');
-    }else{
-      file.textContent='等待下一筆實際的 Python 執行行事件';
-      locationBox.textContent='即時追蹤｜唯讀';
-      context.textContent='';
-      source.replaceChildren(Object.assign(document.createElement('div'),{className:'empty',textContent:'送出中文指令後開始追蹤。'}));
-      sourceKey='';currentLine=-1;historyBox.textContent='';
-    }
-  }catch(error){state.textContent='連線狀態：'+error.message;state.className='error';}
-  finally{setTimeout(refresh,100);}
+    mergeProgress(data);
+  }catch(error){
+    connected=false;state.className='error';state.textContent='連線狀態：'+error.message+'；保留最後收到的步驟，等待重新連線。';
+  }finally{setTimeout(refresh,200);}
 }
+function stopFollowing(){following=false;follow.hidden=false;}
+source.addEventListener('wheel',event=>{if(event.deltaY<0)stopFollowing();},{passive:true});
+source.addEventListener('touchstart',stopFollowing,{passive:true});
+source.addEventListener('keydown',event=>{if(['ArrowUp','PageUp','Home'].includes(event.key))stopFollowing();});
+follow.addEventListener('click',()=>{following=true;follow.hidden=true;const row=source.querySelector('.current');if(row)scrollToStep(row);});
 refresh();
 </script>
 </html>

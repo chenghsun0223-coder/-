@@ -13,6 +13,7 @@ import json
 import subprocess
 import sys
 import threading
+from sequential_workflow import WorkflowStepHistory
 
 
 class ExecutionTrace:
@@ -35,6 +36,7 @@ class ExecutionTrace:
         self._started = False
         self.pending_writes = 0
         self._last_key = None
+        self.workflow = WorkflowStepHistory()
 
     def watch(self, function, markers=()):
         """從實際來源計算行號；有指定文字時，只觀察包含該文字的程式行。"""
@@ -42,6 +44,7 @@ class ExecutionTrace:
         path = Path(function.__code__.co_filename).resolve()
         relative = path.relative_to(self.source_root).as_posix()
         raw = path.read_bytes()
+        self.workflow.register_source(relative, raw)
         self.sources[relative] = {
             "lines": raw.decode("utf-8-sig").splitlines(),
             "sha256": sha256(raw).hexdigest(),
@@ -68,6 +71,7 @@ class ExecutionTrace:
             self.sequence = 0
             self.started = monotonic()
             self._last_key = None
+            self.workflow.reset(Path(runtime_directory).name)
 
     def start(self, trace_current_thread=True):
         if sys.gettrace() is not None or threading.gettrace() is not None:
@@ -105,8 +109,11 @@ class ExecutionTrace:
     @staticmethod
     def _context(frame):
         values = frame.f_locals
-        result = {key: values[key] for key in ("arm_id", "cube_id", "batch_id", "command_id")
+        result = {key: values[key] for key in ("arm_id", "cube_id", "batch_id", "command_id", "request_id", "plan_id")
                   if isinstance(values.get(key), (str, int))}
+        plan = values.get("plan")
+        if isinstance(plan, dict) and isinstance(plan.get("plan_id"), str):
+            result["plan_id"] = plan["plan_id"]
         payload = values.get("p")
         if not isinstance(payload, dict):
             command = values.get("command")
@@ -120,6 +127,7 @@ class ExecutionTrace:
         if type(owner).__name__ == "ArmMotion":
             result["phase"] = owner.phase
             if owner.active:
+                result["command_id"] = owner.active["command"]["id"]
                 for key in ("arm_id", "cube_id", "batch_id"):
                     result[key] = owner.active["command"]["payload"][key]
         return result
@@ -151,6 +159,7 @@ class ExecutionTrace:
                     key = (record["file"], record["function"], record["line"],
                            record["thread"], tuple(sorted(context.items())))
                     if key != self._last_key:
+                        self.workflow.add(record)
                         self.recent.append(record)
                         self._last_key = key
                         if self.journal:
@@ -161,6 +170,11 @@ class ExecutionTrace:
             except Exception as error:
                 self.trace_error = str(error)
         return self._trace
+
+    def workflow_snapshot(self, after=0, session_id=None):
+        with self.lock:
+            return {**self.workflow.snapshot(after, session_id), "enabled": self.enabled,
+                    "trace_error": self.trace_error, "writer_error": self.writer_error}
 
     def snapshot(self):
         with self.lock:

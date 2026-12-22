@@ -2,6 +2,7 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 import json
 
 
@@ -19,6 +20,27 @@ def start_control_server(application, port):
             self.end_headers(); self.wfile.write(payload)
 
         def do_GET(self):
+            if urlsplit(self.path).path == "/workflow-progress":
+                trace = getattr(application, "execution_trace", None)
+                if trace is None:
+                    self.reply(409, {"error": "Launch with --show-code or --trace-code to enable execution tracing."}); return
+                try:
+                    query = parse_qs(urlsplit(self.path).query)
+                    after = int(query.get("after", ["0"])[0])
+                    session_id = query.get("session_id", [None])[0]
+                    result = trace.workflow_snapshot(after, session_id)
+                    session = application.session
+                    if session is None:
+                        result["simulation"] = {"ready": False, "status": "Loading existing scene"}
+                    else:
+                        with session.lock:
+                            result["simulation"] = {"ready": True, "status": session.status,
+                                                    "paused": session.paused, "planning": session.planning,
+                                                    "belt_state": session.belt_state}
+                    self.reply(200, result)
+                except (ValueError, TypeError) as error:
+                    self.reply(400, {"error": str(error)})
+                return
             if self.path == "/code":
                 page = Path(__file__).with_name("程式碼執行視窗.html").read_text(encoding="utf-8")
                 self.reply(200, page, "text/html; charset=utf-8"); return
