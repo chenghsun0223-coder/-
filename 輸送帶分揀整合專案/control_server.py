@@ -1,6 +1,7 @@
 """提供限本機的指令與狀態連線，僅接收固定指令及控制要求。"""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
+from pathlib import Path
 import json
 
 
@@ -9,14 +10,26 @@ def start_control_server(application, port):
         def log_message(self, *args):
             pass
 
-        def reply(self, status, value):
-            payload = json.dumps(value, ensure_ascii=False).encode("utf-8")
+        def reply(self, status, value, content_type="application/json; charset=utf-8"):
+            payload = (value if content_type.startswith("text/") else json.dumps(value, ensure_ascii=False)).encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(payload)))
             self.end_headers(); self.wfile.write(payload)
 
         def do_GET(self):
+            if self.path == "/code":
+                page = Path(__file__).with_name("程式碼執行視窗.html").read_text(encoding="utf-8")
+                self.reply(200, page, "text/html; charset=utf-8"); return
+            if self.path == "/execution-trace":
+                trace = getattr(application, "execution_trace", None)
+                if trace is None:
+                    self.reply(409, {"error": "Launch with --show-code or --trace-code to enable execution tracing."}); return
+                self.reply(200, trace.snapshot()); return
+            if self.path == "/video-status":
+                recorder = getattr(application, "video_recorder", None)
+                self.reply(200, recorder.status() if recorder else {"requested": False}); return
             if self.path not in {"/status", "/health"}:
                 self.reply(404, {"error": "Unknown endpoint"}); return
             session = application.session

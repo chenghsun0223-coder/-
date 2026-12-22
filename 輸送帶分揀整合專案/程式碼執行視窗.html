@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory Python Execution</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#10151e;color:#dbe4ee;font:16px "Segoe UI","Microsoft JhengHei",sans-serif}
+header{padding:18px 22px 12px;border-bottom:1px solid #324253;background:#192230}
+h1{font-size:22px;margin:0 0 10px;color:#6fd8be}#file{font-size:16px;overflow-wrap:anywhere;color:#a9c9f4}
+#location{margin-top:7px;font:17px Consolas,monospace;color:#ffd87d}#context{font:14px Consolas,monospace;color:#9db0c4;margin-top:8px}
+#source{padding:14px 0;overflow:auto;height:calc(100vh - 302px);min-height:380px;scrollbar-color:#405065 #10151e}
+.row{display:flex;min-width:max-content;font:18px/27px Consolas,"Microsoft JhengHei",monospace;white-space:pre}
+.number{width:72px;flex-shrink:0;text-align:right;padding-right:20px;color:#6d8197;user-select:none}
+.code{padding-right:18px}.current{background:#59441e;color:#fff0b2;border-left:4px solid #ffc74a}
+.current .number{color:#ffc74a;width:68px}footer{border-top:1px solid #324253;padding:12px 22px;color:#8ca2b9;font-size:13px}
+#history{font:13px/20px Consolas,monospace;white-space:pre;overflow:hidden;height:82px;margin-top:8px;color:#98adc4}
+.empty{padding:35px;color:#9db0c4}.error{color:#ffb19c}
+</style>
+<header>
+  <h1>Python 程式碼執行視窗</h1>
+  <div id="file">等待實際的 Python 執行行事件</div>
+  <div id="location">即時追蹤｜唯讀</div>
+  <div id="context"></div>
+</header>
+<main id="source"><div class="empty">送出中文工廠指令後，這裡會顯示實際原始碼與行號。</div></main>
+<footer>
+  <div id="state">顯示最近到達的關鍵程式行，程式持續正常執行。</div>
+  <div id="history"></div>
+</footer>
+<script>
+const file=document.getElementById('file'),locationBox=document.getElementById('location');
+const context=document.getElementById('context'),source=document.getElementById('source');
+const state=document.getElementById('state'),historyBox=document.getElementById('history');
+let sourceKey='',currentLine=-1;
+async function refresh(){
+  try{
+    const response=await fetch('/execution-trace',{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||'追蹤尚未啟用');
+    state.className='';
+    if(data.trace_error||data.writer_error)state.textContent='追蹤紀錄：'+(data.trace_error||data.writer_error);
+    const hit=data.latest;
+    if(hit){
+      file.textContent=hit.file;
+      locationBox.textContent=hit.function+'  |  第 '+hit.line+' 行';
+      context.textContent=Object.entries(hit.context).map(([k,v])=>k+'='+v).join('   ')+'   ['+hit.thread+']';
+      const key=hit.file+':'+hit.source_start+':'+hit.source_sha256;
+      if(key!==sourceKey){
+        const fragment=document.createDocumentFragment();
+        hit.source_lines.forEach((text,i)=>{
+          const row=document.createElement('div');row.className='row';row.dataset.line=hit.source_start+i;
+          const number=document.createElement('span');number.className='number';number.textContent=hit.source_start+i;
+          const code=document.createElement('span');code.className='code';code.textContent=text||' ';
+          row.append(number,code);fragment.append(row);
+        });
+        source.replaceChildren(fragment);sourceKey=key;currentLine=-1;
+      }
+      if(currentLine!==hit.line){
+        source.querySelector('.current')?.classList.remove('current');
+        const row=source.querySelector('[data-line="'+hit.line+'"]');
+        if(row){
+          row.classList.add('current');
+          const top=row.offsetTop-source.offsetTop;
+          if(top<source.scrollTop+70||top>source.scrollTop+source.clientHeight-80)
+            source.scrollTop=Math.max(0,top-source.clientHeight*.43);
+        }
+        currentLine=hit.line;
+      }
+      if(!data.trace_error&&!data.writer_error)state.textContent='實際 line 事件 #'+hit.sequence+'  |  最近到達 '+hit.age_ms+' ms 前  |  逐行位置依執行速度更新';
+      historyBox.textContent=data.recent.slice(-4).map(x=>x.elapsed_s.toFixed(2)+'s  '+x.file.split('/').pop()+':'+x.line+'  '+x.function).join('\n');
+    }else{
+      file.textContent='等待下一筆實際的 Python 執行行事件';
+      locationBox.textContent='即時追蹤｜唯讀';
+      context.textContent='';
+      source.replaceChildren(Object.assign(document.createElement('div'),{className:'empty',textContent:'送出中文指令後開始追蹤。'}));
+      sourceKey='';currentLine=-1;historyBox.textContent='';
+    }
+  }catch(error){state.textContent='連線狀態：'+error.message;state.className='error';}
+  finally{setTimeout(refresh,100);}
+}
+refresh();
+</script>
+</html>

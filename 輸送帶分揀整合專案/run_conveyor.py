@@ -19,8 +19,12 @@ class ConveyorApplication:
         self.app, self.settings, self.headless = app, settings, headless
         self.session = self.panel = None
         self.pending_scene = None
+        self.execution_trace = None
+        self.video_recorder = None
 
     def request_scene(self, number):
+        if self.video_recorder and self.video_recorder.ready:
+            raise ValueError("Finish the current code video before resetting the batch.")
         if number != 1:
             raise ValueError("This project contains the original three-arm conveyor cell only")
         if self.session and (self.session.planning or self.session.arm_motion.active or self.session.sorting_enabled and self.session.belt_state != "COMPLETED" and not self.session.paused):
@@ -51,6 +55,10 @@ class ConveyorApplication:
         if viewport:
             viewport.camera_path = helpers.OVERVIEW
         self.session = ConveyorSession(catalog, configuration, config, helpers, stage, self.settings)
+        if self.execution_trace:
+            self.execution_trace.set_session(self.session.runtime)
+        if self.video_recorder:
+            self.video_recorder.bind(self.session, self.execution_trace)
         if not self.headless:
             from command_panel import ConveyorPanel
             self.panel = ConveyorPanel(self)
@@ -65,6 +73,10 @@ def main():
     parser.add_argument("--max-seconds", type=float, default=0)
     parser.add_argument("--quit-when-done", action="store_true")
     parser.add_argument("--control-port", type=int)
+    parser.add_argument("--trace-code", action="store_true")
+    parser.add_argument("--show-code", action="store_true")
+    parser.add_argument("--code-video")
+    parser.add_argument("--ffmpeg-executable")
     args = parser.parse_args()
     settings = load_settings()
     if args.control_port is not None:
@@ -97,9 +109,20 @@ def main():
     server = None; code = 0; submitted = False
     started = previous = monotonic()
     try:
+        if args.trace_code or args.show_code or args.code_video:
+            from execution_trace import create_factory_trace
+            application.execution_trace = create_factory_trace(PROJECT_ROOT.parent)
+        if args.code_video:
+            from synchronized_video import SynchronizedCodeVideo
+            application.video_recorder = SynchronizedCodeVideo(args.code_video, args.ffmpeg_executable)
         app.run_coroutine(application.load_scene())
+        if application.execution_trace:
+            application.execution_trace.start(trace_current_thread=False)
         from control_server import start_control_server
         server = start_control_server(application, settings["control_port"])
+        if args.show_code and not args.headless:
+            from execution_trace import open_code_window
+            print("[Conveyor code] " + open_code_window(settings["control_port"]), flush=True)
         print(f"[Conveyor] http://127.0.0.1:{settings['control_port']}/status", flush=True)
         while app.is_running():
             app.update(); now = monotonic(); dt = min(.06, max(.001, now - previous)); previous = now
@@ -107,7 +130,10 @@ def main():
                 app.run_coroutine(application.load_scene())
             session = application.session
             try:
-                session.step(dt)
+                if application.execution_trace:
+                    application.execution_trace.run(session.step, dt)
+                else:
+                    session.step(dt)
             except Exception as error:
                 session.paused = True; session.status = "Stopped: " + str(error)
                 session.log("EXECUTION_ERROR", reason=str(error), traceback=traceback.format_exc())
@@ -117,18 +143,32 @@ def main():
                     session.bridge.dispatch_pending()
             if application.panel:
                 application.panel.update()
-            if args.instruction and session.camera_ready and not submitted:
-                session.submit(args.instruction); submitted = True
+            if application.video_recorder:
+                application.video_recorder.step()
+            video_ready = (application.video_recorder is None or application.video_recorder.ready
+                           and monotonic() - application.video_recorder.started >= 2)
+            if args.instruction and session.camera_ready and not submitted and video_ready:
+                if application.execution_trace:
+                    application.execution_trace.run(session.submit, args.instruction)
+                else:
+                    session.submit(args.instruction)
+                submitted = True
             if (args.quit_when_done and session.belt_state == "COMPLETED" and session.arm_motion.active is None
-                    and all(c["status"] == "PLACED" for c in session.state.snapshot()["cubes"].values())):
+                    and all(c["status"] == "PLACED" for c in session.state.snapshot()["cubes"].values())
+                    and (application.video_recorder is None or application.video_recorder.completed_at is not None
+                         and monotonic() - application.video_recorder.completed_at >= 8)):
                 break
             if args.max_seconds and now - started > args.max_seconds:
                 code = 3; break
     finally:
         if server:
             server.shutdown(); server.server_close()
+        if application.video_recorder:
+            application.video_recorder.close()
         if application.session:
             application.session.close()
+        if application.execution_trace:
+            application.execution_trace.stop()
         app.close(wait_for_replicator=False)
     return code
 
